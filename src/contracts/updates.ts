@@ -2,6 +2,7 @@ export type UpdateFailureCode =
   | 'not-configured'
   | 'unavailable'
   | 'authentication'
+  | 'rate-limited'
   | 'network'
   | 'timeout'
   | 'cancelled'

@@ -1,4 +1,3 @@
-import { session } from 'electron'
 import { CancellationToken } from 'builder-util-runtime'
 import electronUpdater, { type NsisUpdater } from 'electron-updater'
 import {
@@ -8,11 +7,10 @@ import {
   type UpdatePort
 } from '../../application/ports/update'
 import type { UpdateFailureCode } from '../../contracts/updates'
+import { getUpdaterSession, GithubReleaseProvider } from './github-release-provider'
 import { validatePublicRelease, type ReleaseInfo } from './release-metadata'
 import { isAllowedUpdaterUrl } from './request-policy'
 import { verifyDownloadedPackage } from './package-integrity'
-
-const SOURCE = Object.freeze({ owner: 'Fyrefly-4', repo: 'MyTracer' })
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -24,33 +22,23 @@ function mapFailure(error: unknown, signal: AbortSignal): UpdatePortError {
   const details = isRecord(error) ? error : {}
   const status = details.statusCode
   const code = details.code
-  const message = typeof details.message === 'string' ? details.message : ''
   let failure: UpdateFailureCode = 'network'
-  if (
-    status === 401 ||
-    status === 403 ||
-    (code === 'ERR_UPDATER_LATEST_VERSION_NOT_FOUND' && /\b(?:401|403|404)\b/.test(message))
-  )
-    failure = 'authentication'
+  if (status === 401 || status === 403) failure = 'authentication'
   else if (
     code === 'ERR_UPDATER_NO_CHECKSUM' ||
     code === 'ERR_UPDATER_INVALID_UPDATE_INFO' ||
     code === 'ERR_UPDATER_ASSET_NOT_FOUND' ||
-    code === 'ERR_UPDATER_NO_FILES_PROVIDED' ||
-    code === 'ERR_UPDATER_CHANNEL_FILE_NOT_FOUND'
+    code === 'ERR_UPDATER_NO_FILES_PROVIDED'
   ) {
     failure = 'invalid-metadata'
   } else if (code === 'ERR_UPDATER_INVALID_SIGNATURE') {
     failure = 'integrity'
-  } else if (code === 'ERR_UPDATER_LATEST_VERSION_NOT_FOUND') {
-    failure = 'unavailable'
   }
   return new UpdatePortError(failure)
 }
 
 function restrictUpdaterRequests(): void {
-  const updaterSession = session.fromPartition('electron-updater', { cache: false })
-  updaterSession.webRequest.onBeforeRequest((details, callback) => {
+  getUpdaterSession().webRequest.onBeforeRequest((details, callback) => {
     callback({ cancel: !isAllowedUpdaterUrl(details.url) })
   })
 }
@@ -66,7 +54,8 @@ export class GithubUpdatePort implements UpdatePort {
   async check(signal: AbortSignal): Promise<CheckedUpdate> {
     if (!this.isPackaged) throw new UpdatePortError('unavailable')
     try {
-      const updater = this.createUpdater()
+      if (signal.aborted) throw new UpdatePortError('cancelled')
+      const updater = this.createUpdater(signal)
       const result = await updater.checkForUpdates()
       if (signal.aborted) throw new UpdatePortError('cancelled')
       if (!result) throw new UpdatePortError('unavailable')
@@ -81,13 +70,12 @@ export class GithubUpdatePort implements UpdatePort {
     }
   }
 
-  private createUpdater(): NsisUpdater {
-    // Public-only: never pass a token; private:false also disables GH_TOKEN/GITHUB_TOKEN lookup.
+  private createUpdater(signal: AbortSignal): NsisUpdater {
+    // The custom provider never uses GH_TOKEN or GITHUB_TOKEN.
     const updater = new electronUpdater.NsisUpdater({
-      provider: 'github',
-      owner: SOURCE.owner,
-      repo: SOURCE.repo,
-      private: false
+      provider: 'custom',
+      updateProvider: GithubReleaseProvider,
+      signal
     })
     updater.logger = null
     updater.autoDownload = false
@@ -104,7 +92,7 @@ export class GithubUpdatePort implements UpdatePort {
     signal: AbortSignal,
     onProgress: (percent: number) => void
   ): Promise<DownloadedUpdate> {
-    const updater = this.createUpdater()
+    const updater = this.createUpdater(signal)
     const cancellation = new CancellationToken()
     const cancel = (): void => cancellation.cancel()
     signal.addEventListener('abort', cancel, { once: true })

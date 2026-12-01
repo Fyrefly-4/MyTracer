@@ -106,26 +106,47 @@ async function verifyPackagedApplication(
       state: 'idle',
       currentVersion: expectedVersion
     })
-    // Exercise the packaged public provider without depending on GitHub availability.
-    // Keep its production request allowlist intact; only emulate an offline transport.
-    await application.evaluate(({ session }) => {
-      session.fromPartition('electron-updater', { cache: false }).enableNetworkEmulation({
-        offline: true
-      })
-    })
+    // Fail the real main-process discovery request without replacing the production URL guard.
+    const discoveryUrl = 'https://api.github.com/repos/Fyrefly-4/MyTracer/releases/latest'
+    const blockedCountKey = '__myTracerPackageSmokeBlockedDiscovery'
+    await application.evaluate(
+      ({ session }, { url, counterKey }) => {
+        Reflect.set(globalThis, counterKey, 0)
+        session
+          .fromPartition('electron-updater', { cache: false })
+          .webRequest.onBeforeSendHeaders({ urls: [url] }, (details, callback) => {
+            if (details.url !== url || details.method !== 'GET') {
+              callback({})
+              return
+            }
+            const count = Number(Reflect.get(globalThis, counterKey))
+            Reflect.set(globalThis, counterKey, count + 1)
+            callback({ cancel: true })
+          })
+      },
+      { url: discoveryUrl, counterKey: blockedCountKey }
+    )
     try {
       expect(await page.evaluate(() => window.myTracer.updates.check())).toMatchObject({
         state: 'error',
         error: { code: 'network' }
       })
+      expect(
+        await application.evaluate((_electron, counterKey) => {
+          return Number(Reflect.get(globalThis, counterKey))
+        }, blockedCountKey)
+      ).toBe(1)
       expect(await page.evaluate(() => window.myTracer.home.get({}))).toMatchObject({
         ok: true,
         value: { activeGoalCount: 0, totalGoalCount: 0, recentRecords: [] }
       })
     } finally {
-      await application.evaluate(({ session }) => {
-        session.fromPartition('electron-updater', { cache: false }).disableNetworkEmulation()
-      })
+      await application.evaluate(({ session }, counterKey) => {
+        session
+          .fromPartition('electron-updater', { cache: false })
+          .webRequest.onBeforeSendHeaders(null)
+        Reflect.deleteProperty(globalThis, counterKey)
+      }, blockedCountKey)
     }
     await expect(
       page.getByRole('heading', { name: '看看最近走到了哪里。', exact: true })

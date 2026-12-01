@@ -1,14 +1,24 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { ElectronHttpExecutor } from 'electron-updater/out/electronHttpExecutor'
+import { ElectronHttpExecutor } from 'electron-updater/out/electronHttpExecutor.js'
 import { NsisUpdater } from 'electron-updater'
-import { createClient } from 'electron-updater/out/providerFactory'
-import { GitHubProvider } from 'electron-updater/out/providers/GitHubProvider'
+import { createClient } from 'electron-updater/out/providerFactory.js'
+import { GithubReleaseProvider } from '../../src/infrastructure/update/github-release-provider'
 import { validatePublicRelease } from '../../src/infrastructure/update/release-metadata'
 import { isAllowedUpdaterUrl } from '../../src/infrastructure/update/request-policy'
 
+const fetchRelease = vi.hoisted(() => vi.fn())
+vi.mock('electron', () => ({
+  session: { fromPartition: () => ({ fetch: fetchRelease }) }
+}))
+
+const releaseUrl = 'https://api.github.com/repos/Fyrefly-4/MyTracer/releases/latest'
+const metadataUrl = 'https://github.com/Fyrefly-4/MyTracer/releases/download/v0.1.3/latest.yml'
 const checksum = Buffer.alloc(64, 7).toString('base64')
 
-afterEach(() => vi.unstubAllEnvs())
+afterEach(() => {
+  vi.unstubAllEnvs()
+  fetchRelease.mockReset()
+})
 describe('locked public GitHub provider contract (synthetic transport)', () => {
   it.each([undefined, 'synthetic-invalid-token'])(
     'ignores ambient credentials: %s',
@@ -27,39 +37,43 @@ describe('locked public GitHub provider contract (synthetic transport)', () => {
         quit() {},
         onQuit() {}
       })
-      const request = vi.fn(
-        async (options: {
-          protocol: string
-          hostname: string
-          path: string
-          headers?: Record<string, string>
-        }) => {
-          const url = `${options.protocol}//${options.hostname}${options.path}`
-          expect(isAllowedUpdaterUrl(url)).toBe(true)
-          expect(Object.keys(options.headers ?? {}).map((key) => key.toLowerCase())).not.toContain(
-            'authorization'
-          )
-          expect(JSON.stringify(options)).not.toContain('synthetic-invalid-token')
-          if (url.endsWith('.atom'))
-            return '<feed><entry><title>Release</title><link href="https://github.com/Fyrefly-4/MyTracer/releases/tag/v0.1.3"/><content>Notes</content></entry></feed>'
-          if (url.endsWith('/latest')) return JSON.stringify({ tag_name: 'v0.1.3' })
-          if (url.endsWith('/v0.1.3/latest.yml'))
-            return `version: 0.1.3\nfiles:\n  - url: MyTracer-0.1.3-x64-setup.exe\n    sha512: ${checksum}\n`
-          throw new Error('Unexpected request')
-        }
-      )
+      const signal = new AbortController().signal
+      const requests: string[] = []
+      fetchRelease.mockImplementation(async (url: string, options: RequestInit) => {
+        requests.push(url)
+        expect(isAllowedUpdaterUrl(url)).toBe(true)
+        const headers = new Headers(options.headers)
+        expect(headers.has('authorization')).toBe(false)
+        expect(headers.has('cookie')).toBe(false)
+        expect(options).toMatchObject({ credentials: 'omit', redirect: 'error', signal })
+        expect(JSON.stringify(options)).not.toContain('synthetic-invalid-token')
+        return Response.json({ tag_name: 'v0.1.3', draft: false, prerelease: false, body: 'Notes' })
+      })
+      const executor = new ElectronHttpExecutor()
+      vi.spyOn(executor, 'request').mockImplementation(async (options) => {
+        const url = `${options.protocol}//${options.hostname}${options.path}`
+        requests.push(url)
+        expect(isAllowedUpdaterUrl(url)).toBe(true)
+        expect(Object.keys(options.headers ?? {}).map((key) => key.toLowerCase())).not.toContain(
+          'authorization'
+        )
+        expect(JSON.stringify(options)).not.toContain('synthetic-invalid-token')
+        if (url === metadataUrl)
+          return `version: 0.1.3\nfiles:\n  - url: MyTracer-0.1.3-x64-setup.exe\n    sha512: ${checksum}\n`
+        throw new Error('Unexpected request')
+      })
       const provider = createClient(
-        { provider: 'github', owner: 'Fyrefly-4', repo: 'MyTracer', private: false },
+        { provider: 'custom', updateProvider: GithubReleaseProvider, signal },
         updater,
         {
           platform: 'win32',
           isUseMultipleRangeRequest: false,
-          executor: { request } as unknown as ElectronHttpExecutor
+          executor
         }
       )
-      expect(provider).toBeInstanceOf(GitHubProvider)
+      expect(provider).toBeInstanceOf(GithubReleaseProvider)
       const info = await provider.getLatestVersion()
-      expect(validatePublicRelease(info).version).toBe('0.1.3')
+      expect(validatePublicRelease(info)).toMatchObject({ version: '0.1.3', releaseNotes: 'Notes' })
       const files = provider.resolveFiles(info)
       expect(files).toHaveLength(1)
       expect(files[0].url.href).toBe(
@@ -67,7 +81,8 @@ describe('locked public GitHub provider contract (synthetic transport)', () => {
       )
       expect(isAllowedUpdaterUrl(files[0].url.href)).toBe(true)
       expect(provider.fileExtraDownloadHeaders).toBeNull()
-      expect(request).toHaveBeenCalledTimes(3)
+      expect(files[0].info.sha512).toBe(checksum)
+      expect(requests).toEqual([releaseUrl, metadataUrl])
     }
   )
 })

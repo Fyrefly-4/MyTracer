@@ -44,6 +44,6 @@ Actions 候选产物用于审核与测试，正式安装来源须是项目已发
 
 ## 校验与验证范围
 
-锁定的 electron-updater 6.8.10 公共 provider 请求本仓库 `releases.atom`、`releases/latest` 和 stable tag 下的 `latest.yml`。白名单仅允许这些确切路径、版本对应的 x64 完整安装包及既有可信 GitHub 资产 CDN；禁用差分下载与 web installer。客户端校验 stable 版本与 `v版本` tag、唯一安装包名称、完整 SHA-512，并在确认下载时重新检查候选；下载后和安装前重新校验文件。HTTPS/hash 不等于代码签名，也不解决 SmartScreen。
+自定义 provider 只通过本仓库的 GitHub REST `/repos/Fyrefly-4/MyTracer/releases/latest` 查询公开稳定版，不发送凭据，不跟随此查询的跳转。收到有效的稳定 tag 后，客户端自行拼出该 tag 下的 `latest.yml` 地址，不采用 API 返回的下载地址。GitHub 限流时提示稍后手动重试，不自动重试。锁定的 electron-updater 6.8.10 继续负责 NSIS 下载及安装交接；白名单允许上述确切路径、版本对应的 x64 完整安装包及既有可信 GitHub 资产 CDN，禁用差分下载与 web installer。客户端校验 stable 版本与 `v版本` tag、唯一安装包名称、完整 SHA-512，并在确认下载时重新检查候选；下载后和安装前重新校验文件。HTTPS/hash 不等于代码签名，也不解决 SmartScreen。
 
-合成测试覆盖无 token、残留无效 token、真实公共 provider 的请求路径/无鉴权头、候选变化及损坏文件；这些测试不下载真实安装器。旧私有客户端到新版的真实 Windows 安装过渡、公共下载到原生 NSIS 安装和数据保留仍需隔离环境人工验收；不能将常规 CI 的离线更新测试视为已完成。现有 installed-update 测试保留显式隔离前置条件，旧 token 输入改为可选，仅供旧客户端过渡使用。
+合成测试覆盖无 token、残留无效 token、新旧版本的查询状态、REST 与元数据的固定请求路径、限流提示、候选变化及损坏文件；这些测试不下载真实安装器。旧私有客户端到新版的真实 Windows 安装过渡、公共下载到原生 NSIS 安装和数据保留仍需隔离环境人工验收；不能将常规 CI 的离线更新测试视为已完成。现有 installed-update 测试保留显式隔离前置条件，旧 token 输入改为可选，仅供旧客户端过渡使用。
