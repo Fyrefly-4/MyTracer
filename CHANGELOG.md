@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.13.1](https://github.com/Fyrefly-4/MyTracer/compare/v1.13.0...v1.13.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **updater:** 通过 GitHub REST 查询稳定版更新 ([#192](https://github.com/Fyrefly-4/MyTracer/issues/192)) ([da59a22](https://github.com/Fyrefly-4/MyTracer/commit/da59a22cc4cd3c2cf16579e6f6513a3f1871df66))
+
 ## [1.13.0](https://github.com/Fyrefly-4/MyTracer/compare/v1.12.0...v1.13.0) (2026-10-28)
 
 
