@@ -20,7 +20,7 @@ export function validatePublicRelease(value: unknown): ReleaseInfo {
     throw new UpdatePortError('invalid-metadata')
   }
   const expectedName = `MyTracer-${value.version}-x64-setup.exe`
-  // GitHubProvider returns { tag, ...latestYml }, not the private API assets array.
+  // The provider adds the verified tag to latest.yml; REST asset URLs are not used.
   // Exactly one full installer prevents the provider selecting a different executable.
   if (value.tag !== `v${value.version}` || value.files.length !== 1 || value.packages != null) {
     throw new UpdatePortError('invalid-metadata')

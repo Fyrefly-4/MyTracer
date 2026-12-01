@@ -28,6 +28,7 @@ vi.mock('electron-updater', () => ({
     }
   }
 }))
+import { GithubReleaseProvider } from '../../src/infrastructure/update/github-release-provider'
 import { GithubUpdatePort } from '../../src/infrastructure/update/github-update-port'
 
 const bytes = Buffer.from('synthetic installer; never executed')
@@ -65,10 +66,9 @@ describe('public-only update adapter', () => {
       expect(mocks.install).not.toHaveBeenCalled()
       for (const [options, updater] of mocks.construct.mock.calls) {
         expect(options).toEqual({
-          provider: 'github',
-          owner: 'Fyrefly-4',
-          repo: 'MyTracer',
-          private: false
+          provider: 'custom',
+          updateProvider: GithubReleaseProvider,
+          signal: expect.any(AbortSignal)
         })
         expect(updater).toMatchObject({
           autoDownload: false,

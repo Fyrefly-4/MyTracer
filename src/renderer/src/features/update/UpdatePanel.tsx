@@ -6,6 +6,7 @@ import type { UpdateFailureCode, UpdateStatusDto } from '../../../../contracts/u
 const ERROR_TEXT: Record<UpdateFailureCode, string> = {
   'not-configured': '更新源暂不可用，请稍后重试。',
   unavailable: '当前无法连接更新源；安装版应用或更新源可能暂不可用。',
+  'rate-limited': 'GitHub 暂时限制了更新查询次数，请稍后手动重试。',
   authentication: '公共更新源暂时拒绝访问，请稍后重试。无需配置更新凭据。',
   network: '网络连接失败，请检查网络后重试。',
   timeout: '等待更新源超时，请稍后重试。',
